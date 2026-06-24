@@ -152,40 +152,14 @@ docker compose up -d
 - `*.db-wal`
 - `backend/runtime/`
 - 各类日志文件
-- 任何真实 token、session、cookie、数据库密码
-
-这些规则我已经帮你写进了根目录 [`.gitignore`](C:\Users\langlang.LANGLANG的电脑\Documents\sub2api管理系统\.gitignore)。
+- 任何真实 `token / session / cookie / 数据库密码`
 
 ## 推荐的 GitHub 仓库名
 
-我建议你用这个名字：
+推荐仓库名：
 
 `polaris-hub`
 
-原因：
-
-- 比“sub2api管理系统”更适合公开仓库命名
-- 比较像正式产品名
-- 后续即使不只管理 `sub2api`，名字也不局限
-
-如果你更想保留业务属性，也可以用这两个备选：
-
-- `sub2api-ops-center`
-- `sub2api-control-hub`
-
-我当前默认推荐：
+推荐展示名：
 
 `Polaris Hub`
-
-## 后续建议
-
-如果你准备上传 GitHub，下一步我建议继续做两件事：
-
-1. 清理并统一所有乱码/编码异常的中文文案
-2. 帮你生成第一版开源仓库首页截图文案和发布说明
-
-如果你要，我下一步可以直接继续帮你：
-
-- 检查哪些文件还不适合上传
-- 生成首个 `.git add` / `git commit` / `git remote add` / `git push` 命令
-- 再把 `README` 补一版“部署说明 + 页面截图占位 + 功能路线图”
