@@ -82,13 +82,16 @@ onMounted(load);
 </script>
 
 <template>
-  <div>
+  <div class="pool-events-page">
     <div class="page-header with-action">
       <div>
         <h2>调度事件</h2>
         <p>查看手动开关、倍率修改、自动降权和自动回调记录。</p>
       </div>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+      <div class="topbar-actions">
+        <span class="topbar-pill">事件数 {{ rows.length }}</span>
+        <el-button :loading="loading" @click="load">刷新</el-button>
+      </div>
     </div>
 
     <el-table v-loading="loading" :data="rowsWithDisplay" border>
@@ -114,3 +117,32 @@ onMounted(load);
     </el-table>
   </div>
 </template>
+
+<style scoped>
+.pool-events-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.pool-events-page :deep(.el-table) {
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(8, 15, 28, 0.94), rgba(7, 14, 26, 0.96));
+  box-shadow: 0 18px 42px rgba(2, 8, 23, 0.34);
+}
+
+.pool-events-page :deep(.el-table__header-wrapper th) {
+  color: var(--pool-text-muted-2);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.pool-events-page :deep(.el-table .cell) {
+  color: var(--pool-text-subtle);
+}
+
+.pool-events-page .topbar-pill {
+  color: var(--pool-text-hero);
+}
+</style>

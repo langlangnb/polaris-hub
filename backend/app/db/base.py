@@ -15,6 +15,7 @@ from app.models.pool import (
     PoolDbSource,
     PoolDispatchEvent,
     PoolDispatchPolicy,
+    PoolRateBinding,
     PoolRankingSnapshot,
 )
 from app.models.sync_log import SyncLog
@@ -36,6 +37,7 @@ __all__ = [
     "PoolDbSource",
     "PoolDispatchEvent",
     "PoolDispatchPolicy",
+    "PoolRateBinding",
     "PoolRankingSnapshot",
     "SourceCredential",
     "SyncLog",

@@ -217,6 +217,58 @@ class PoolManualRecoverRequest(BaseModel):
     reason: str | None = None
 
 
+class PoolRateBindingBase(BaseModel):
+    upstream_data_source_id: int
+    upstream_group_key: str
+    upstream_group_external_id: str | None = None
+    upstream_group_name: str
+    upstream_group_desc: str | None = None
+    upstream_platform_name: str | None = None
+    pool_db_source_id: int
+    pool_account_snapshot_id: int
+    multiplier_factor: float = 1
+    is_enabled: bool = True
+
+
+class PoolRateBindingCreate(PoolRateBindingBase):
+    pass
+
+
+class PoolRateBindingUpdate(BaseModel):
+    upstream_data_source_id: int | None = None
+    upstream_group_key: str | None = None
+    upstream_group_external_id: str | None = None
+    upstream_group_name: str | None = None
+    upstream_group_desc: str | None = None
+    upstream_platform_name: str | None = None
+    pool_db_source_id: int | None = None
+    pool_account_snapshot_id: int | None = None
+    multiplier_factor: float | None = None
+    is_enabled: bool | None = None
+
+
+class PoolRateBindingOut(TimestampedModel):
+    id: int
+    upstream_data_source_id: int
+    upstream_source_name: str | None = None
+    upstream_group_key: str
+    upstream_group_external_id: str | None = None
+    upstream_group_name: str
+    upstream_group_desc: str | None = None
+    upstream_platform_name: str | None = None
+    pool_db_source_id: int
+    pool_source_name: str | None = None
+    pool_account_snapshot_id: int
+    pool_account_name: str | None = None
+    multiplier_factor: float
+    is_enabled: bool
+    current_group_rate: float | None = None
+    target_rate: float | None = None
+    last_applied_rate: float | None = None
+    last_applied_at: datetime | None = None
+    last_error: str | None = None
+
+
 class PoolDispatchEventOut(ORMModel):
     id: int
     pool_db_source_id: int

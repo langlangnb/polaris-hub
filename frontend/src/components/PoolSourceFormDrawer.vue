@@ -292,13 +292,13 @@ const resetWeights = () => {
 
 .section-head h3 {
   margin: 0;
-  color: #0f172a;
+  color: var(--pool-text-title, #e5f1ff);
   font-size: 18px;
 }
 
 .section-head p {
   margin: 6px 0 0;
-  color: #64748b;
+  color: var(--pool-text-body, #c7d9eb);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -316,7 +316,7 @@ const resetWeights = () => {
 }
 
 .weight-total {
-  color: #0f766e;
+  color: var(--pool-text-accent, #92ecff);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -328,7 +328,7 @@ const resetWeights = () => {
   gap: 10px;
   align-items: center;
   margin-bottom: 14px;
-  color: #475569;
+  color: var(--pool-text-subtle, #a5bed7);
   font-size: 12px;
 }
 
@@ -351,14 +351,14 @@ const resetWeights = () => {
 
 .weight-card-title strong {
   display: block;
-  color: #0f172a;
+  color: var(--pool-text-title, #e5f1ff);
   font-size: 14px;
 }
 
 .weight-card-title span {
   display: block;
   margin-top: 4px;
-  color: #64748b;
+  color: var(--pool-text-body, #c7d9eb);
   font-size: 12px;
   line-height: 1.5;
 }

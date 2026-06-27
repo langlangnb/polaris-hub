@@ -118,6 +118,10 @@ class DataSourceBalanceOut(BaseModel):
     realtime_balance_unit: str | None = None
     realtime_balance_raw: float | None = None
     balance_updated_at: datetime | None = None
+    balance_sync_status: str = "idle"
+    balance_sync_started_at: datetime | None = None
+    balance_sync_finished_at: datetime | None = None
+    balance_sync_error: str | None = None
     cached: bool = False
     stale: bool = False
     status: str = "idle"

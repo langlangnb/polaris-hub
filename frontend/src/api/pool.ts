@@ -215,6 +215,43 @@ export type PoolDispatchEvent = {
   account_name?: string | null;
 };
 
+export type PoolRateBinding = {
+  id: number;
+  upstream_data_source_id: number;
+  upstream_source_name?: string | null;
+  upstream_group_key: string;
+  upstream_group_external_id?: string | null;
+  upstream_group_name: string;
+  upstream_group_desc?: string | null;
+  upstream_platform_name?: string | null;
+  pool_db_source_id: number;
+  pool_source_name?: string | null;
+  pool_account_snapshot_id: number;
+  pool_account_name?: string | null;
+  multiplier_factor: number;
+  is_enabled: boolean;
+  current_group_rate?: number | null;
+  target_rate?: number | null;
+  last_applied_rate?: number | null;
+  last_applied_at?: string | null;
+  last_error?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type PoolRateBindingPayload = {
+  upstream_data_source_id: number;
+  upstream_group_key: string;
+  upstream_group_external_id?: string | null;
+  upstream_group_name: string;
+  upstream_group_desc?: string | null;
+  upstream_platform_name?: string | null;
+  pool_db_source_id: number;
+  pool_account_snapshot_id: number;
+  multiplier_factor?: number;
+  is_enabled?: boolean;
+};
+
 const DISPATCH_WEIGHT_KEYS: Array<keyof PoolDispatchWeights> = [
   "speed_weight",
   "stability_weight",
@@ -388,3 +425,20 @@ export const updatePoolAccountRateMultiplier = async (
 
 export const recoverPoolAccount = async (id: number, payload: Record<string, unknown>): Promise<PoolAccountRow> =>
   (await http.post(`/pool/accounts/${id}/recover`, payload)).data;
+
+export const listPoolRateBindings = async (): Promise<PoolRateBinding[]> =>
+  (await http.get("/pool/rate-bindings")).data;
+
+export const createPoolRateBinding = async (payload: PoolRateBindingPayload): Promise<PoolRateBinding> =>
+  (await http.post("/pool/rate-bindings", payload)).data;
+
+export const updatePoolRateBinding = async (
+  id: number,
+  payload: Partial<PoolRateBindingPayload>,
+): Promise<PoolRateBinding> => (await http.put(`/pool/rate-bindings/${id}`, payload)).data;
+
+export const deletePoolRateBinding = async (id: number): Promise<Record<string, unknown>> =>
+  (await http.delete(`/pool/rate-bindings/${id}`)).data;
+
+export const applyPoolRateBinding = async (id: number): Promise<PoolRateBinding> =>
+  (await http.post(`/pool/rate-bindings/${id}/apply`)).data;

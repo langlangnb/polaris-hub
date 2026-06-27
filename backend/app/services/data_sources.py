@@ -15,8 +15,14 @@ from app.services.source_balance import source_balance_service
 
 
 class DataSourceService:
-    def _latest_balance_sync_meta_by_source(self, db: Session) -> dict[int, dict]:
-        rows = db.execute(
+    def _latest_sync_meta_by_source(
+        self,
+        db: Session,
+        *,
+        sync_type: str,
+        source_ids: list[int] | None = None,
+    ) -> dict[int, dict]:
+        stmt = (
             select(
                 SyncLog.data_source_id,
                 SyncLog.status,
@@ -26,10 +32,14 @@ class DataSourceService:
             )
             .where(
                 SyncLog.data_source_id.is_not(None),
-                SyncLog.sync_type == "source_balance",
+                SyncLog.sync_type == sync_type,
             )
             .order_by(SyncLog.data_source_id, desc(SyncLog.started_at), desc(SyncLog.id))
-        ).all()
+        )
+        if source_ids:
+            stmt = stmt.where(SyncLog.data_source_id.in_(source_ids))
+
+        rows = db.execute(stmt).all()
 
         latest_meta: dict[int, dict] = {}
         for data_source_id, status, started_at, finished_at, error_message in rows:
@@ -45,6 +55,17 @@ class DataSourceService:
                 "balance_sync_error": error_message,
             }
         return latest_meta
+
+    def latest_balance_sync_meta_by_source(
+        self,
+        db: Session,
+        source_ids: list[int] | None = None,
+    ) -> dict[int, dict]:
+        return self._latest_sync_meta_by_source(
+            db,
+            sync_type="source_balance",
+            source_ids=source_ids,
+        )
 
     def _default_auth_mode(self, platform: str) -> str:
         return "bearer" if platform == "sub2api" else "cookie_header"
@@ -147,7 +168,7 @@ class DataSourceService:
 
     def list_sources_serialized(self, db: Session, include_credential: bool = False) -> list[dict]:
         sources = self.list_sources(db, include_credential=include_credential)
-        balance_sync_meta_map = self._latest_balance_sync_meta_by_source(db)
+        balance_sync_meta_map = self.latest_balance_sync_meta_by_source(db)
         return [
             self.serialize_source(source, balance_sync_meta=balance_sync_meta_map.get(source.id))
             for source in sources
@@ -158,7 +179,7 @@ class DataSourceService:
         db: Session,
         source: DataSource,
     ) -> dict:
-        balance_sync_meta_map = self._latest_balance_sync_meta_by_source(db)
+        balance_sync_meta_map = self.latest_balance_sync_meta_by_source(db, [source.id])
         return self.serialize_source(source, balance_sync_meta=balance_sync_meta_map.get(source.id))
 
     def list_sources_by_ids(

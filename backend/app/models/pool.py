@@ -1,8 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, JSON, Numeric, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, JSON, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
 
@@ -162,3 +162,37 @@ class PoolDispatchEvent(Base):
     after_value_json: Mapped[dict | None] = mapped_column(JSON)
     payload_json: Mapped[dict | None] = mapped_column(JSON)
     happened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class PoolRateBinding(Base, TimestampMixin):
+    __tablename__ = "pool_rate_bindings"
+    __table_args__ = (
+        Index(
+            "ix_pool_rate_bindings_upstream_source_group_key",
+            "upstream_data_source_id",
+            "upstream_group_key",
+        ),
+        UniqueConstraint(
+            "pool_account_snapshot_id",
+            name="uq_pool_rate_bindings_account_snapshot",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    upstream_data_source_id: Mapped[int] = mapped_column(ForeignKey("data_sources.id"), nullable=False)
+    upstream_group_key: Mapped[str] = mapped_column(String(220), nullable=False)
+    upstream_group_external_id: Mapped[str | None] = mapped_column(String(120))
+    upstream_group_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    upstream_group_desc: Mapped[str | None] = mapped_column(Text)
+    upstream_platform_name: Mapped[str | None] = mapped_column(String(50))
+    pool_db_source_id: Mapped[int] = mapped_column(ForeignKey("pool_db_sources.id"), nullable=False)
+    pool_account_snapshot_id: Mapped[int] = mapped_column(ForeignKey("pool_account_snapshots.id"), nullable=False)
+    multiplier_factor: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False, default=1)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_applied_rate: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    last_applied_at: Mapped[datetime | None]
+    last_error: Mapped[str | None] = mapped_column(Text)
+
+    upstream_source = relationship("DataSource")
+    pool_source = relationship("PoolDbSource")
+    pool_account = relationship("PoolAccountSnapshot")

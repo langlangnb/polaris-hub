@@ -7,6 +7,7 @@ from app.models.data_source import DataSource
 from app.models.sync_log import SyncLog
 from app.services.collectors.upstream_newapi import upstream_newapi_collector
 from app.services.collectors.upstream_sub2api import upstream_sub2api_collector
+from app.services.rate_bindings import rate_binding_service
 
 
 SOURCE_SYNC_COOLDOWN_SECONDS = 15
@@ -85,11 +86,13 @@ async def _sync_group_rates_locked(db: Session, data_source: DataSource) -> dict
             else await upstream_newapi_collector.sync_rates(db, data_source)
         )
         meta = _normalize_sync_result(result)
+        binding_meta = rate_binding_service.apply_bindings_for_source(db, data_source.id, actor="system")
         data_source.last_sync_at = datetime.now(timezone.utc)
         data_source.health_status = "healthy"
         data_source.last_error = None
         log.status = "success"
         log.finished_at = datetime.now(timezone.utc)
+        meta["binding_meta"] = binding_meta
         log.response_meta_json = meta
         db.add(data_source)
         db.add(log)

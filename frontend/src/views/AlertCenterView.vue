@@ -975,10 +975,10 @@ onMounted(loadAll);
 
 .quick-pill {
   padding: 8px 12px;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 999px;
-  background: #f8fafc;
-  color: #334155;
+  background: rgba(8, 15, 28, 0.86);
+  color: var(--text-primary);
   cursor: pointer;
   transition:
     transform 0.2s ease,
@@ -988,7 +988,7 @@ onMounted(loadAll);
 
 .quick-pill:hover {
   transform: translateY(-1px);
-  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 10px 22px rgba(2, 8, 23, 0.22);
 }
 
 .quick-pill.accent {
@@ -1032,11 +1032,11 @@ onMounted(loadAll);
 }
 
 :deep(.alert-row-emphasis) {
-  --el-table-tr-bg-color: #fff5f5;
+  --el-table-tr-bg-color: rgba(49, 17, 26, 0.78);
 }
 
 :deep(.alert-row-warning) {
-  --el-table-tr-bg-color: #fffbeb;
+  --el-table-tr-bg-color: rgba(49, 34, 17, 0.76);
 }
 
 .event-primary {
@@ -1125,7 +1125,8 @@ onMounted(loadAll);
 .payload-panel {
   padding: 14px;
   border-radius: 16px;
-  background: #0f172a;
+  background: linear-gradient(180deg, rgba(8, 15, 28, 0.98), rgba(7, 14, 26, 0.96));
+  border: 1px solid rgba(148, 163, 184, 0.14);
 }
 
 .payload-panel pre {

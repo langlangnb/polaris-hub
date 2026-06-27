@@ -188,7 +188,13 @@ class PoolDispatchService:
             before_payload = self._snapshot_dispatch_state(snapshot)
             source_policy = self._resolve_source_policy(db, source.id)
             policy = self._resolve_policy(db, source.id, snapshot.id, source_policy)
-            self._apply_priority_recover_step(source, snapshot, now=now, recover_after_minutes=int(policy.recover_after_minutes or 10))
+            self._apply_priority_recover_step(
+                db,
+                source,
+                snapshot,
+                now=now,
+                recover_after_minutes=int(policy.recover_after_minutes or 10),
+            )
             snapshot.synced_at = now
             db.add(snapshot)
             self._record_dispatch_event(
@@ -226,6 +232,7 @@ class PoolDispatchService:
         snapshot.temp_unschedulable_until = None
         snapshot.temp_unschedulable_reason = None
         snapshot.synced_at = datetime.now(timezone.utc)
+        self.refresh_account_scoring(db, snapshot, source)
         db.add(snapshot)
         self._record_dispatch_event(
             db,
@@ -250,17 +257,19 @@ class PoolDispatchService:
         rate_multiplier: float,
         actor: str,
         reason: str | None,
+        event_type: str = "manual_rate_multiplier_update",
     ) -> PoolAccountSnapshot:
         before_payload = {"rate_multiplier": float(snapshot.rate_multiplier)}
         self._write_remote_rate_multiplier(source, snapshot.remote_account_id, rate_multiplier=rate_multiplier)
         snapshot.rate_multiplier = Decimal(str(rate_multiplier))
         snapshot.synced_at = datetime.now(timezone.utc)
+        self.refresh_account_scoring(db, snapshot, source)
         db.add(snapshot)
         self._record_dispatch_event(
             db,
             source=source,
             snapshot=snapshot,
-            event_type="manual_rate_multiplier_update",
+            event_type=event_type,
             actor=actor,
             reason=reason,
             before_value_json=before_payload,
@@ -301,6 +310,7 @@ class PoolDispatchService:
             },
         )
         snapshot.synced_at = datetime.now(timezone.utc)
+        self.refresh_account_scoring(db, snapshot, source)
         db.add(snapshot)
         self._record_dispatch_event(
             db,
@@ -849,6 +859,7 @@ class PoolDispatchService:
 
             before_payload = self._snapshot_dispatch_state(snapshot)
             self._apply_priority_penalty(
+                db,
                 source,
                 snapshot,
                 policy=policy,
@@ -961,6 +972,33 @@ class PoolDispatchService:
         status_factor = self._status_weight_factor(metric.capacity_status)
         manual_bias = max(float(policy.manual_weight_bias or 1), 0)
         metric.dispatch_weight = 0 if not eligible else dispatch_score * status_factor * manual_bias
+
+    def refresh_account_scoring(
+        self,
+        db: Session,
+        snapshot: PoolAccountSnapshot,
+        source: PoolDbSource,
+    ) -> PoolAccountMetricSnapshot | None:
+        metric = db.scalar(
+            select(PoolAccountMetricSnapshot).where(
+                PoolAccountMetricSnapshot.pool_account_snapshot_id == snapshot.id
+            )
+        )
+        if metric is None:
+            return None
+
+        source_policy = self._resolve_source_policy(db, source.id)
+        policy = self._resolve_policy(db, source.id, snapshot.id, source_policy)
+        metric.capacity_status = self._determine_capacity_status(
+            snapshot,
+            metric.avg_first_token_ms_10,
+            metric.slow_over_20s_count_10,
+        )
+        metric.circuit_status = "degraded" if self._priority_penalty_level(snapshot) > 0 else "open"
+        self._apply_dispatch_scores(snapshot, metric, policy)
+        metric.captured_at = datetime.now(timezone.utc)
+        db.add(metric)
+        return metric
 
     def _determine_dispatch_eligibility(
         self,
@@ -1420,6 +1458,7 @@ class PoolDispatchService:
 
     def _apply_priority_penalty(
         self,
+        db: Session,
         source: PoolDbSource,
         snapshot: PoolAccountSnapshot,
         *,
@@ -1454,9 +1493,11 @@ class PoolDispatchService:
             },
         )
         snapshot.synced_at = now
+        self.refresh_account_scoring(db, snapshot, source)
 
     def _apply_priority_recover_step(
         self,
+        db: Session,
         source: PoolDbSource,
         snapshot: PoolAccountSnapshot,
         *,
@@ -1488,6 +1529,8 @@ class PoolDispatchService:
                 "last_auto_recovered_at": now,
             },
         )
+        snapshot.synced_at = now
+        self.refresh_account_scoring(db, snapshot, source)
 
     def _snapshot_dispatch_state(self, snapshot: PoolAccountSnapshot) -> dict:
         meta = self._get_dispatch_meta(snapshot)

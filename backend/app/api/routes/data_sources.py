@@ -8,6 +8,7 @@ from app.api.deps import AdminUser
 from app.core.database import get_db
 from app.jobs.customer_sync import sync_own_customers
 from app.jobs.group_rate_sync import sync_group_rates
+from app.jobs.source_balance_sync import sync_source_balance_once
 from app.models.data_source import DataSource
 from app.models.sync_log import SyncLog
 from app.schemas.common import MessageResponse
@@ -42,17 +43,23 @@ def build_balance_row(
     result: SourceBalanceResult | None = None,
     *,
     source: DataSource | None = None,
+    balance_sync_meta: dict | None = None,
     cached: bool = False,
     stale: bool = False,
     status: str = "idle",
     message: str | None = None,
 ) -> DataSourceBalanceOut:
+    balance_sync_meta = balance_sync_meta or {}
     return DataSourceBalanceOut(
         data_source_id=source_id,
         realtime_balance=result.amount if result else None,
         realtime_balance_unit=result.unit if result else None,
         realtime_balance_raw=float(result.raw_value) if result and result.raw_value is not None else None,
         balance_updated_at=source.cached_balance_updated_at if source else None,
+        balance_sync_status=balance_sync_meta.get("balance_sync_status", "idle"),
+        balance_sync_started_at=balance_sync_meta.get("balance_sync_started_at"),
+        balance_sync_finished_at=balance_sync_meta.get("balance_sync_finished_at"),
+        balance_sync_error=balance_sync_meta.get("balance_sync_error"),
         cached=cached,
         stale=stale,
         status=status,
@@ -65,6 +72,7 @@ def build_balance_row(
 def build_cached_source_balance_row(
     source: DataSource,
     *,
+    balance_sync_meta: dict | None = None,
     status: str,
     message: str | None = None,
 ) -> DataSourceBalanceOut:
@@ -74,6 +82,7 @@ def build_cached_source_balance_row(
         source.id,
         cached,
         source=source,
+        balance_sync_meta=balance_sync_meta,
         cached=cached is not None,
         stale=stale,
         status=status,
@@ -92,6 +101,8 @@ def _persist_successful_balance(
     db: Session,
     source: DataSource,
     result: SourceBalanceResult,
+    *,
+    balance_sync_meta: dict | None = None,
 ) -> DataSourceBalanceOut:
     source_balance_service.persist_balance_snapshot(db, source, result)
     if source.last_error or source.health_status != "healthy":
@@ -100,7 +111,19 @@ def _persist_successful_balance(
         db.add(source)
     db.commit()
     db.refresh(source)
-    return build_balance_row(source.id, result, source=source, status="ok")
+    effective_balance_sync_meta = {
+        **(balance_sync_meta or {}),
+        "balance_sync_status": "success",
+        "balance_sync_finished_at": source.cached_balance_updated_at,
+        "balance_sync_error": None,
+    }
+    return build_balance_row(
+        source.id,
+        result,
+        source=source,
+        balance_sync_meta=effective_balance_sync_meta,
+        status="ok",
+    )
 
 
 def _build_error_fallback_row(
@@ -108,10 +131,16 @@ def _build_error_fallback_row(
     source_id: int,
     source: DataSource,
     error: Exception,
+    balance_sync_meta: dict | None = None,
 ) -> DataSourceBalanceOut:
     source_balance_service.persist_error_state(db, source, error)
     db.refresh(source)
     error_message = source_balance_service.format_error(error)
+    effective_balance_sync_meta = {
+        **(balance_sync_meta or {}),
+        "balance_sync_status": "failed",
+        "balance_sync_error": error_message,
+    }
 
     stale = source_balance_service.get_stale_cached_balance(source_id, source)
     if stale is not None:
@@ -119,6 +148,7 @@ def _build_error_fallback_row(
             source_id,
             stale,
             source=source,
+            balance_sync_meta=effective_balance_sync_meta,
             cached=True,
             stale=True,
             status="stale",
@@ -131,6 +161,7 @@ def _build_error_fallback_row(
             source_id,
             persisted,
             source=source,
+            balance_sync_meta=effective_balance_sync_meta,
             cached=True,
             stale=True,
             status="stale",
@@ -140,6 +171,7 @@ def _build_error_fallback_row(
     return build_balance_row(
         source_id,
         source=source,
+        balance_sync_meta=effective_balance_sync_meta,
         status=_balance_error_status(error),
         message=error_message,
     )
@@ -212,21 +244,32 @@ async def get_source_balances(
         source.id: source
         for source in data_source_service.list_sources_by_ids(db, source_ids, include_credential=True)
     }
+    balance_sync_meta_map = data_source_service.latest_balance_sync_meta_by_source(db, source_ids)
     rows: list[DataSourceBalanceOut] = []
     fetch_jobs: list[tuple[int, DataSource, dict]] = []
 
     for source_id in source_ids:
         source = source_map.get(source_id)
+        balance_sync_meta = balance_sync_meta_map.get(source_id)
         if source is None:
             rows.append(build_balance_row(source_id, status="not_found", message="数据源不存在"))
             continue
         if not source.is_enabled:
-            rows.append(build_balance_row(source_id, source=source, status="disabled", message="数据源已停用"))
+            rows.append(
+                build_balance_row(
+                    source_id,
+                    source=source,
+                    balance_sync_meta=balance_sync_meta,
+                    status="disabled",
+                    message="数据源已停用",
+                )
+            )
             continue
         if source.credential is None:
             rows.append(
                 build_cached_source_balance_row(
                     source,
+                    balance_sync_meta=balance_sync_meta,
                     status="missing_credential",
                     message="未配置账号密码或手动认证参数",
                 )
@@ -242,6 +285,7 @@ async def get_source_balances(
                         source_id,
                         cached,
                         source=source,
+                        balance_sync_meta=balance_sync_meta,
                         cached=True,
                         stale=False,
                         status="ok",
@@ -265,6 +309,7 @@ async def get_source_balances(
                     source_id,
                     stale,
                     source=source,
+                    balance_sync_meta=balance_sync_meta,
                     cached=True,
                     stale=True,
                     status="stale",
@@ -278,6 +323,7 @@ async def get_source_balances(
             rows.append(
                 build_cached_source_balance_row(
                     source,
+                    balance_sync_meta=balance_sync_meta,
                     status="needs_refresh",
                     message="当前登录态不可用，请重新填写或刷新认证参数",
                 )
@@ -286,6 +332,7 @@ async def get_source_balances(
             rows.append(
                 build_cached_source_balance_row(
                     source,
+                    balance_sync_meta=balance_sync_meta,
                     status="needs_login",
                     message="请先测试登录或填写手动认证参数",
                 )
@@ -294,6 +341,7 @@ async def get_source_balances(
     if fetch_jobs:
         async with httpx.AsyncClient(timeout=source_balance_service.request_timeout) as client:
             for source_id, source, auth_state in fetch_jobs:
+                balance_sync_meta = balance_sync_meta_map.get(source_id)
                 try:
                     if payload.force_refresh:
                         result = await source_balance_service.force_refresh_balance_with_auth_state(
@@ -311,10 +359,25 @@ async def get_source_balances(
                             allow_cached=True,
                         )
                 except Exception as exc:  # noqa: BLE001
-                    rows.append(_build_error_fallback_row(db, source_id, source, exc))
+                    rows.append(
+                        _build_error_fallback_row(
+                            db,
+                            source_id,
+                            source,
+                            exc,
+                            balance_sync_meta=balance_sync_meta,
+                        )
+                    )
                     continue
 
-                rows.append(_persist_successful_balance(db, source, result))
+                rows.append(
+                    _persist_successful_balance(
+                        db,
+                        source,
+                        result,
+                        balance_sync_meta=balance_sync_meta,
+                    )
+                )
 
     rows.sort(key=lambda item: source_ids.index(item.data_source_id) if item.data_source_id in source_ids else 9999)
     return rows
@@ -324,10 +387,27 @@ async def get_source_balances(
 async def refresh_source_balance(source_id: int, db: Session = Depends(get_db)) -> DataSourceBalanceOut:
     source = get_source_or_404(db, source_id)
     try:
-        balance = await source_balance_service.refresh_balance(db, source)
+        payload = await sync_source_balance_once(db, source)
     except Exception as exc:  # noqa: BLE001
-        return _build_error_fallback_row(db, source_id, source, exc)
-    return _persist_successful_balance(db, source, balance)
+        latest_meta = data_source_service.latest_balance_sync_meta_by_source(db, [source_id]).get(source_id)
+        return _build_error_fallback_row(db, source_id, source, exc, balance_sync_meta=latest_meta)
+    db.refresh(source)
+    latest_meta = data_source_service.latest_balance_sync_meta_by_source(db, [source_id]).get(source_id)
+    result = SourceBalanceResult(
+        amount=float(payload.get("amount")) if payload.get("amount") is not None else None,
+        unit=str(payload.get("unit") or "balance"),
+        raw_value=float(payload.get("raw_value")) if payload.get("raw_value") is not None else None,
+        raw_field=None,
+    )
+    return build_balance_row(
+        source_id,
+        result,
+        source=source,
+        balance_sync_meta=latest_meta,
+        cached=False,
+        stale=False,
+        status="ok",
+    )
 
 
 @router.get("/{source_id}/sync-logs", response_model=list[SyncLogOut])

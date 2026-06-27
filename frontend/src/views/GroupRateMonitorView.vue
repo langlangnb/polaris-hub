@@ -37,6 +37,35 @@ type SyncSummary = {
   results?: Array<Record<string, unknown>>;
 };
 
+type SourceSyncMeta = {
+  data_source_id: number;
+  data_source_name?: string | null;
+  status?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  error_message?: string | null;
+  count?: number | null;
+  changed?: number | null;
+  removed?: number | null;
+};
+
+type GroupRateCurrentMeta = {
+  source_count?: number;
+  success_count?: number;
+  failed_count?: number;
+  running_count?: number;
+  latest_started_at?: string | null;
+  latest_finished_at?: string | null;
+  latest_error?: string | null;
+  latest_error_source_name?: string | null;
+  results?: SourceSyncMeta[];
+};
+
+type GroupRateCurrentResponse = {
+  items?: GroupRateRow[];
+  latest_sync?: GroupRateCurrentMeta | null;
+};
+
 const rows = ref<GroupRateRow[]>([]);
 const diffRows = ref<Array<Record<string, unknown>>>([]);
 const drawerVisible = ref(false);
@@ -54,6 +83,7 @@ const lastSyncAt = ref("");
 const lastSyncError = ref("");
 const syncHint = ref("页面优先展示本地缓存，后端会持续异步同步上游倍率，打开后即可看到最近结果。");
 const syncSummary = ref<SyncSummary | null>(null);
+const latestSyncMeta = ref<GroupRateCurrentMeta | null>(null);
 
 const FOCUS_STORAGE_KEY = "group-rate-focused-groups";
 const GROUP_RATE_CACHE_KEY = "group-rate-monitor-cache";
@@ -108,13 +138,26 @@ const load = async (silent = false) => {
   }
   const version = ++requestVersion;
   try {
-    const data = (await listCurrentGroupRates()) as GroupRateRow[];
+    const payload = (await listCurrentGroupRates()) as GroupRateCurrentResponse | GroupRateRow[];
     if (version !== requestVersion) return;
-    rows.value = data;
+    const response =
+      Array.isArray(payload)
+        ? { items: payload, latest_sync: null }
+        : {
+            items: Array.isArray(payload?.items) ? payload.items : [],
+            latest_sync: payload?.latest_sync || null,
+          };
+    rows.value = response.items || [];
+    latestSyncMeta.value = response.latest_sync || null;
     lastUpdatedAt.value = formatNow();
-    lastSyncError.value = "";
+    lastSyncAt.value = response.latest_sync?.latest_finished_at
+      ? formatTime(response.latest_sync.latest_finished_at)
+      : "";
+    lastSyncError.value = String(response.latest_sync?.latest_error || "");
     persistRowsCache();
-    if (!silent && data.length) {
+    if (response.latest_sync?.running_count) {
+      syncHint.value = `后端正在同步 ${response.latest_sync.running_count} 个上游源，页面显示的是最近一次入库结果。`;
+    } else if (!silent && rows.value.length) {
       syncHint.value = "当前显示的是后端已同步入库的最新倍率缓存，页面会继续轮询刷新。";
     }
   } catch (error: any) {
@@ -318,6 +361,9 @@ const latestCapturedAt = computed(() => {
 const syncResultFailures = computed(() =>
   (syncSummary.value?.results || []).filter((item) => String(item.status || "") === "failed").slice(0, 3),
 );
+const latestSyncFailures = computed(() =>
+  (latestSyncMeta.value?.results || []).filter((item) => String(item.status || "") === "failed").slice(0, 3),
+);
 const changeLabel = (row: GroupRateRow) => {
   const direction = String(row.rate_change_direction ?? "");
   if (direction === "up") return "上升";
@@ -480,7 +526,7 @@ onBeforeUnmount(() => {
       <article class="stat-card">
         <span>当前分组</span>
         <strong>{{ rows.length }}</strong>
-        <small>{{ sourceCount }} 个上游源</small>
+        <small>{{ latestSyncMeta?.source_count || sourceCount }} 个上游源</small>
       </article>
       <article class="stat-card accent">
         <span>重点关注</span>
@@ -499,6 +545,11 @@ onBeforeUnmount(() => {
         <span>陈旧数据</span>
         <strong>{{ staleRows.length }}</strong>
         <small>超过 {{ STALE_MINUTES }} 分钟未更新</small>
+      </article>
+      <article class="stat-card">
+        <span>同步状态</span>
+        <strong>{{ latestSyncMeta?.success_count || 0 }}/{{ latestSyncMeta?.source_count || sourceCount }}</strong>
+        <small>失败 {{ latestSyncMeta?.failed_count || 0 }} / 运行中 {{ latestSyncMeta?.running_count || 0 }}</small>
       </article>
       <article class="stat-card ocean">
         <span>最高倍率</span>
@@ -525,9 +576,14 @@ onBeforeUnmount(() => {
     <section class="insight-strip">
       <article class="insight-card danger">
         <span>异常源提醒</span>
-        <strong>{{ syncResultFailures[0]?.data_source_name || (lastSyncError ? "最近同步存在失败源" : "暂无失败源") }}</strong>
+        <strong>{{
+          latestSyncFailures[0]?.data_source_name ||
+          syncResultFailures[0]?.data_source_name ||
+          (lastSyncError ? "最近同步存在失败源" : "暂无失败源")
+        }}</strong>
         <small>
           {{
+            latestSyncFailures[0]?.error_message ||
             syncResultFailures[0]?.error ||
             lastSyncError ||
             "本轮同步没有发现失败源。"
@@ -687,7 +743,7 @@ onBeforeUnmount(() => {
 
 .eyebrow {
   margin: 0 0 8px;
-  color: #0f766e;
+  color: var(--accent-cyan);
   font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.18em;
@@ -695,7 +751,7 @@ onBeforeUnmount(() => {
 
 .rate-hero h2 {
   margin: 0;
-  color: #0f172a;
+  color: var(--pool-text-hero);
   font-size: 34px;
   letter-spacing: -0.04em;
 }
@@ -703,7 +759,7 @@ onBeforeUnmount(() => {
 .hero-copy {
   max-width: 720px;
   margin: 10px 0 0;
-  color: #486178;
+  color: var(--pool-text-body);
   line-height: 1.7;
 }
 
@@ -722,8 +778,9 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 12px;
   border-radius: 999px;
-  background: rgba(15, 118, 110, 0.09);
-  color: #0f766e;
+  border: 1px solid rgba(34, 211, 238, 0.16);
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.12), rgba(8, 15, 28, 0.9));
+  color: var(--pool-text-title);
   font-weight: 700;
 }
 
@@ -731,8 +788,8 @@ onBeforeUnmount(() => {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #14b8a6;
-  box-shadow: 0 0 0 6px rgba(20, 184, 166, 0.12);
+  background: #22d3ee;
+  box-shadow: 0 0 0 6px rgba(34, 211, 238, 0.08);
 }
 
 .sync-pill.active .pulse-dot {
@@ -740,7 +797,7 @@ onBeforeUnmount(() => {
 }
 
 .time-text {
-  color: #64748b;
+  color: var(--pool-text-body);
   font-size: 12px;
   text-align: right;
 }
@@ -762,22 +819,22 @@ onBeforeUnmount(() => {
 
 .stat-card {
   padding: 18px;
-  border: 1px solid #dbe8f3;
+  border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 14px 34px rgba(15, 76, 92, 0.07);
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.96), rgba(8, 15, 28, 0.94));
+  box-shadow: 0 14px 34px rgba(2, 8, 23, 0.24);
 }
 
 .stat-card span,
 .stat-card small {
   display: block;
-  color: #64748b;
+  color: var(--pool-text-body);
 }
 
 .stat-card strong {
   display: block;
   margin: 8px 0 5px;
-  color: #0f172a;
+  color: var(--pool-text-hero);
   font-size: 28px;
   letter-spacing: -0.03em;
 }
@@ -979,18 +1036,22 @@ onBeforeUnmount(() => {
 .focus-button {
   width: 58px;
   height: 30px;
-  border: 1px solid #d5e2ee;
+  border: 1px solid rgba(148, 163, 184, 0.18);
   border-radius: 999px;
-  background: #f8fafc;
-  color: #64748b;
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.96), rgba(8, 15, 28, 0.92));
+  color: var(--pool-text-subtle);
   cursor: pointer;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
 }
 
 .focus-button.active {
-  border-color: rgba(245, 158, 11, 0.46);
-  background: rgba(245, 158, 11, 0.12);
-  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.28);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(8, 15, 28, 0.92));
+  color: #ffd47e;
   font-weight: 800;
+  box-shadow:
+    0 10px 22px rgba(245, 158, 11, 0.1),
+    inset 0 0 0 1px rgba(245, 158, 11, 0.08);
 }
 
 .source-cell strong,
@@ -1029,33 +1090,41 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 5px 10px;
   border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(8, 15, 28, 0.88);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+  color: var(--pool-text-body);
   font-size: 12px;
   font-weight: 800;
 }
 
 .platform-claude {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.16);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(8, 15, 28, 0.9));
+  color: #ffd47e;
 }
 
 .platform-gpt {
-  background: rgba(20, 184, 166, 0.13);
-  color: #0f766e;
+  border-color: rgba(20, 184, 166, 0.16);
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.12), rgba(8, 15, 28, 0.9));
+  color: #92ecff;
 }
 
 .platform-gemini {
-  background: rgba(59, 130, 246, 0.12);
-  color: #1d4ed8;
+  border-color: rgba(59, 130, 246, 0.16);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(8, 15, 28, 0.9));
+  color: #9fc1ff;
 }
 
 .platform-deepseek {
-  background: rgba(239, 68, 68, 0.12);
-  color: #b91c1c;
+  border-color: rgba(239, 68, 68, 0.16);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(8, 15, 28, 0.9));
+  color: #ffb0bd;
 }
 
 .platform-other {
-  background: rgba(100, 116, 139, 0.12);
-  color: #475569;
+  background: linear-gradient(135deg, rgba(100, 116, 139, 0.12), rgba(8, 15, 28, 0.9));
+  color: var(--pool-text-subtle);
 }
 
 .group-mainline {
@@ -1071,34 +1140,43 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 2px 8px;
   border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(8, 15, 28, 0.84);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+  color: var(--pool-text-body);
   font-size: 11px;
   font-weight: 800;
   white-space: nowrap;
 }
 
 .focus-pill {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.16);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.14), rgba(8, 15, 28, 0.9));
+  color: #ffd47e;
 }
 
 .removed-pill {
-  background: rgba(124, 58, 237, 0.14);
-  color: #6d28d9;
+  border-color: rgba(124, 58, 237, 0.16);
+  background: linear-gradient(135deg, rgba(124, 58, 237, 0.12), rgba(8, 15, 28, 0.9));
+  color: #c4b5fd;
 }
 
 .relisted-pill {
-  background: rgba(14, 165, 233, 0.14);
-  color: #0369a1;
+  border-color: rgba(14, 165, 233, 0.16);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(8, 15, 28, 0.9));
+  color: #9edcff;
 }
 
 .status-pill {
-  background: rgba(249, 115, 22, 0.14);
-  color: #c2410c;
+  border-color: rgba(249, 115, 22, 0.16);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.12), rgba(8, 15, 28, 0.9));
+  color: #ffd1a3;
 }
 
 .stale-pill {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.16);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(8, 15, 28, 0.9));
+  color: #ffd47e;
 }
 
 .rate-cell strong {
@@ -1198,5 +1276,142 @@ onBeforeUnmount(() => {
   .filter-panel {
     grid-template-columns: 1fr;
   }
+}
+</style>
+
+<style>
+.rate-monitor-page {
+  --pool-text-hero: #f4fbff;
+  --pool-text-title: #e5f1ff;
+  --pool-text-body: #c7d9eb;
+  --pool-text-subtle: #a5bed7;
+  --pool-text-muted-2: #7e98b5;
+  --pool-text-accent: #92ecff;
+  --pool-text-success: #7cefcf;
+  --pool-text-warning: #ffd47e;
+  --pool-text-danger: #ff9daf;
+}
+
+.rate-monitor-page .eyebrow {
+  color: var(--pool-text-accent) !important;
+  text-shadow: 0 0 18px rgba(34, 211, 238, 0.24);
+}
+
+.rate-monitor-page .rate-hero h2,
+.rate-monitor-page .stat-card strong,
+.rate-monitor-page .insight-card strong,
+.rate-monitor-page .rate-row strong,
+.rate-monitor-page .change-cell strong,
+.rate-monitor-page .source-cell strong,
+.rate-monitor-page .group-cell strong,
+.rate-monitor-page .rate-cell strong,
+.rate-monitor-page .time-cell strong {
+  color: var(--pool-text-hero) !important;
+}
+
+.rate-monitor-page .hero-copy,
+.rate-monitor-page .time-text,
+.rate-monitor-page .sync-summary-main span,
+.rate-monitor-page .sync-summary-meta span,
+.rate-monitor-page .change-cell span,
+.rate-monitor-page .change-cell small,
+.rate-monitor-page .source-cell span,
+.rate-monitor-page .group-cell span,
+.rate-monitor-page .rate-cell span,
+.rate-monitor-page .time-cell span {
+  color: var(--pool-text-body) !important;
+}
+
+.rate-monitor-page .stat-card span,
+.rate-monitor-page .stat-card small,
+.rate-monitor-page .insight-card span,
+.rate-monitor-page .insight-card small,
+.rate-monitor-page .platform-badge,
+.rate-monitor-page .mini-pill,
+.rate-monitor-page .focus-button {
+  color: var(--pool-text-title) !important;
+}
+
+.rate-monitor-page .stat-card.accent strong,
+.rate-monitor-page .change-cell .strength-minor {
+  color: var(--pool-text-success) !important;
+}
+
+.rate-monitor-page .stat-card.amber strong,
+.rate-monitor-page .change-cell .strength-medium {
+  color: var(--pool-text-warning) !important;
+}
+
+.rate-monitor-page .stat-card.danger strong,
+.rate-monitor-page .change-cell .strength-major {
+  color: var(--pool-text-danger) !important;
+}
+
+.rate-monitor-page .stat-card.ocean strong,
+.rate-monitor-page .platform-badge.platform-gpt,
+.rate-monitor-page .platform-badge.platform-gemini {
+  color: var(--pool-text-accent) !important;
+}
+
+.rate-monitor-page .sync-summary-panel,
+.rate-monitor-page .insight-card,
+.rate-monitor-page .filter-panel,
+.rate-monitor-page .rate-board {
+  border-color: rgba(148, 163, 184, 0.14) !important;
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.96), rgba(8, 15, 28, 0.94)) !important;
+}
+
+.rate-monitor-page .sync-summary-main strong,
+.rate-monitor-page .insight-card strong {
+  color: var(--pool-text-hero) !important;
+}
+
+.rate-monitor-page .insight-card.danger small,
+.rate-monitor-page .insight-card.amber small,
+.rate-monitor-page .insight-card.ocean small {
+  color: var(--pool-text-body) !important;
+}
+
+.rate-monitor-page .rate-board-head {
+  color: var(--pool-text-muted-2) !important;
+}
+
+.rate-monitor-page .rate-row {
+  color: var(--pool-text-title) !important;
+}
+
+.rate-monitor-page .source-cell span,
+.rate-monitor-page .group-cell span,
+.rate-monitor-page .rate-cell span,
+.rate-monitor-page .change-cell span,
+.rate-monitor-page .change-cell small,
+.rate-monitor-page .time-cell span {
+  color: var(--pool-text-subtle) !important;
+}
+
+.rate-monitor-page .platform-badge,
+.rate-monitor-page .mini-pill,
+.rate-monitor-page .focus-button {
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+.rate-monitor-page .focus-button {
+  color: var(--pool-text-body) !important;
+}
+
+.rate-monitor-page .focus-button.active {
+  color: #ffd47e !important;
+}
+
+.rate-monitor-page .el-empty__description {
+  color: var(--pool-text-body) !important;
+}
+
+.rate-monitor-page .el-button.is-link {
+  color: var(--pool-text-accent) !important;
+}
+
+.rate-monitor-page .el-button.is-link:hover {
+  color: #dff9ff !important;
 }
 </style>

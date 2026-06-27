@@ -31,11 +31,15 @@ from app.schemas.pool import (
     PoolManualRecoverRequest,
     PoolRankingListResponse,
     PoolRankingItem,
+    PoolRateBindingCreate,
+    PoolRateBindingOut,
+    PoolRateBindingUpdate,
     PoolRateMultiplierUpdateRequest,
     PoolSourceTestResult,
 )
 from app.services.pool_db import PoolDbError, pool_db_client_factory
 from app.services.pool_dispatch import AUTO_CIRCUIT_REASON, pool_dispatch_service
+from app.services.rate_bindings import rate_binding_service
 from app.services.pool_sources import pool_source_service
 
 
@@ -561,6 +565,70 @@ def list_pool_events(
         )
         for event, source_name, account_name in rows
     ]
+
+
+@router.get("/rate-bindings", response_model=list[PoolRateBindingOut])
+def list_pool_rate_bindings(db: Session = Depends(get_db)) -> list[PoolRateBindingOut]:
+    return [PoolRateBindingOut.model_validate(rate_binding_service.describe_binding(db, binding)) for binding in rate_binding_service.list_bindings(db)]
+
+
+@router.post("/rate-bindings", response_model=PoolRateBindingOut, status_code=status.HTTP_201_CREATED)
+def create_pool_rate_binding(payload: PoolRateBindingCreate, db: Session = Depends(get_db)) -> PoolRateBindingOut:
+    try:
+        binding = rate_binding_service.create_binding(db, payload)
+        if binding.is_enabled:
+            binding = rate_binding_service.apply_binding_now(db, binding, actor="system")
+    except PoolDbError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return PoolRateBindingOut.model_validate(rate_binding_service.describe_binding(db, binding))
+
+
+@router.put("/rate-bindings/{binding_id}", response_model=PoolRateBindingOut)
+def update_pool_rate_binding(
+    binding_id: int,
+    payload: PoolRateBindingUpdate,
+    db: Session = Depends(get_db),
+) -> PoolRateBindingOut:
+    binding = rate_binding_service.get_binding(db, binding_id)
+    if binding is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="绑定不存在")
+    try:
+        binding = rate_binding_service.update_binding(db, binding, payload)
+        if binding.is_enabled:
+            binding = rate_binding_service.apply_binding_now(db, binding, actor="system")
+    except PoolDbError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return PoolRateBindingOut.model_validate(rate_binding_service.describe_binding(db, binding))
+
+
+@router.delete("/rate-bindings/{binding_id}", response_model=MessageResponse)
+def delete_pool_rate_binding(binding_id: int, db: Session = Depends(get_db)) -> MessageResponse:
+    binding = rate_binding_service.get_binding(db, binding_id)
+    if binding is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="绑定不存在")
+    rate_binding_service.delete_binding(db, binding)
+    return MessageResponse(message="绑定已删除")
+
+
+@router.post("/rate-bindings/{binding_id}/apply", response_model=PoolRateBindingOut)
+def apply_pool_rate_binding(
+    binding_id: int,
+    db: Session = Depends(get_db),
+) -> PoolRateBindingOut:
+    binding = rate_binding_service.get_binding(db, binding_id)
+    if binding is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="绑定不存在")
+    try:
+        binding = rate_binding_service.apply_binding_now(db, binding, actor="system")
+    except PoolDbError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return PoolRateBindingOut.model_validate(rate_binding_service.describe_binding(db, binding))
 
 
 def _load_first_token_window_stats(

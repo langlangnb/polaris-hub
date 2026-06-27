@@ -116,17 +116,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div>
-    <div class="page-header with-action">
+  <div class="dashboard-view">
+    <section class="page-header with-action">
       <div>
         <h2>仪表盘</h2>
         <p>查看客户、告警与上游站点的整体状态。</p>
       </div>
-      <div style="display: flex; align-items: center; gap: 12px;">
-        <span style="font-size: 12px; color: #64748b;">最近更新：{{ lastUpdatedAt || "-" }}</span>
+      <div class="topbar-actions">
+        <span class="topbar-pill">最近更新：{{ lastUpdatedAt || "-" }}</span>
         <el-button :loading="loading || refreshing" @click="loadOverview()">重新加载</el-button>
       </div>
-    </div>
+    </section>
 
     <el-alert
       v-if="errorMessage"
@@ -134,7 +134,6 @@ onBeforeUnmount(() => {
       type="warning"
       :closable="false"
       show-icon
-      style="margin-bottom: 16px;"
     >
       <template #default>系统里的数据还在，这次是仪表盘接口没有及时返回。</template>
     </el-alert>
@@ -145,19 +144,18 @@ onBeforeUnmount(() => {
       type="info"
       :closable="false"
       show-icon
-      style="margin-bottom: 16px;"
     >
       <template #default>
-        如果客户列表、数据源或倍率页明明有数据，通常是后端进程连到了空数据库。现在后端已经固定读取
-        <code>backend/local-dev.db</code>，等后端热重载完成或手动重启一次后就会恢复。
+        如果客户列表、数据源或倍率页明明有数据，通常是后端进程尚未完成热重载。
+        请等待后台同步完成，或手动刷新页面。
       </template>
     </el-alert>
 
-    <div v-loading="loading" class="card-grid">
+    <section v-loading="loading" class="card-grid">
       <div v-for="card in cards" :key="card.key" class="stat-card">
         <div class="stat-label">{{ card.label }}</div>
         <div class="stat-value">{{ card.value }}</div>
       </div>
-    </div>
+    </section>
   </div>
 </template>

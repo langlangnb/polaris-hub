@@ -219,7 +219,7 @@ onMounted(load);
 
 .eyebrow {
   margin: 0 0 8px;
-  color: #0e7490;
+  color: var(--accent-cyan);
   font-size: 12px;
   font-weight: 900;
   letter-spacing: 0.18em;
@@ -227,7 +227,7 @@ onMounted(load);
 
 .dashboard-hero h2 {
   margin: 0;
-  color: #0f172a;
+  color: var(--text-primary);
   font-size: 34px;
   letter-spacing: -0.04em;
 }
@@ -235,7 +235,7 @@ onMounted(load);
 .hero-copy {
   max-width: 720px;
   margin: 10px 0 0;
-  color: #486178;
+  color: var(--text-secondary);
   line-height: 1.7;
 }
 
@@ -261,32 +261,32 @@ onMounted(load);
 
 .stat-label {
   display: block;
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 13px;
 }
 
 .stat-value {
   display: block;
   margin-top: 8px;
-  color: #0f172a;
+  color: var(--text-primary);
   font-size: 25px;
   letter-spacing: -0.03em;
 }
 
 .tone-good .stat-value {
-  color: #0f766e;
+  color: var(--pool-text-success);
 }
 
 .tone-warning .stat-value {
-  color: #b45309;
+  color: var(--pool-text-warning);
 }
 
 .tone-danger .stat-value {
-  color: #dc2626;
+  color: var(--pool-text-danger);
 }
 
 .tone-muted .stat-value {
-  color: #64748b;
+  color: var(--pool-text-subtle);
 }
 
 .source-table-wrap {
@@ -307,13 +307,13 @@ onMounted(load);
 }
 
 .weight-overview strong {
-  color: #0f172a;
+  color: var(--text-primary);
   font-size: 13px;
 }
 
 .weight-overview span {
   margin-top: 4px;
-  color: #64748b;
+  color: var(--text-secondary);
   font-size: 12px;
 }
 

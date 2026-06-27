@@ -12,7 +12,12 @@ from app.jobs.group_rate_sync import sync_group_rates
 from app.models.data_source import DataSource
 from app.models.group_rate import GroupRateSnapshot
 from app.models.sync_log import SyncLog
-from app.schemas.group_rate import GroupRateSnapshotOut
+from app.schemas.group_rate import (
+    GroupRateCurrentMetaOut,
+    GroupRateCurrentResponse,
+    GroupRateSnapshotOut,
+    GroupRateSourceSyncOut,
+)
 
 
 router = APIRouter(dependencies=[AdminUser])
@@ -194,6 +199,130 @@ def _latest_group_rate_snapshots(db: Session) -> list[GroupRateSnapshot]:
     return [snapshot for snapshot, _ in _latest_group_rate_snapshot_pairs(db)]
 
 
+def _build_current_sync_meta(db: Session) -> GroupRateCurrentMetaOut:
+    sources = list(
+        db.execute(
+            select(DataSource.id, DataSource.name)
+            .where(
+                DataSource.is_enabled.is_(True),
+                DataSource.source_kind == "upstream_rate",
+            )
+            .order_by(DataSource.id)
+        ).all()
+    )
+    if not sources:
+        return GroupRateCurrentMetaOut()
+
+    source_map = {int(source_id): source_name for source_id, source_name in sources}
+    row_number = func.row_number().over(
+        partition_by=SyncLog.data_source_id,
+        order_by=(desc(SyncLog.started_at), desc(SyncLog.id)),
+    )
+    ranked = (
+        select(
+            SyncLog.data_source_id.label("data_source_id"),
+            SyncLog.status.label("status"),
+            SyncLog.started_at.label("started_at"),
+            SyncLog.finished_at.label("finished_at"),
+            SyncLog.error_message.label("error_message"),
+            SyncLog.response_meta_json.label("response_meta_json"),
+            row_number.label("rn"),
+        )
+        .join(DataSource, SyncLog.data_source_id == DataSource.id)
+        .where(
+            SyncLog.sync_type == "group_rates",
+            DataSource.is_enabled.is_(True),
+            DataSource.source_kind == "upstream_rate",
+        )
+        .subquery()
+    )
+
+    latest_log_rows = list(
+        db.execute(
+            select(
+                ranked.c.data_source_id,
+                ranked.c.status,
+                ranked.c.started_at,
+                ranked.c.finished_at,
+                ranked.c.error_message,
+                ranked.c.response_meta_json,
+            ).where(ranked.c.rn == 1)
+        ).all()
+    )
+    latest_log_map = {
+        int(data_source_id): {
+            "status": status,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "error_message": error_message,
+            "response_meta_json": response_meta_json if isinstance(response_meta_json, dict) else {},
+        }
+        for data_source_id, status, started_at, finished_at, error_message, response_meta_json in latest_log_rows
+        if data_source_id is not None
+    }
+
+    results: list[GroupRateSourceSyncOut] = []
+    latest_started_at: datetime | None = None
+    latest_finished_at: datetime | None = None
+    latest_error_started_at: datetime | None = None
+    latest_error: str | None = None
+    latest_error_source_name: str | None = None
+    success_count = 0
+    failed_count = 0
+    running_count = 0
+
+    for source_id, source_name in sources:
+        source_id_int = int(source_id)
+        latest_log = latest_log_map.get(source_id_int, {})
+        status_value = str(latest_log.get("status") or "idle")
+        response_meta_json = latest_log.get("response_meta_json") or {}
+
+        if status_value == "success":
+            success_count += 1
+        elif status_value == "failed":
+            failed_count += 1
+        elif status_value == "running":
+            running_count += 1
+
+        started_at = latest_log.get("started_at")
+        finished_at = latest_log.get("finished_at")
+        error_message = latest_log.get("error_message")
+        if started_at and (latest_started_at is None or started_at > latest_started_at):
+            latest_started_at = started_at
+        if finished_at and (latest_finished_at is None or finished_at > latest_finished_at):
+            latest_finished_at = finished_at
+        if error_message and started_at and (latest_error_started_at is None or started_at > latest_error_started_at):
+            latest_error_started_at = started_at
+            latest_error = str(error_message)
+            latest_error_source_name = source_name
+
+        results.append(
+            GroupRateSourceSyncOut(
+                data_source_id=source_id_int,
+                data_source_name=source_name,
+                status=status_value,
+                started_at=started_at,
+                finished_at=finished_at,
+                error_message=str(error_message) if error_message else None,
+                count=int(response_meta_json.get("count")) if response_meta_json.get("count") is not None else None,
+                changed=int(response_meta_json.get("changed")) if response_meta_json.get("changed") is not None else None,
+                removed=int(response_meta_json.get("removed")) if response_meta_json.get("removed") is not None else None,
+            )
+        )
+
+    return GroupRateCurrentMetaOut(
+        source_count=len(sources),
+        success_count=success_count,
+        failed_count=failed_count,
+        running_count=running_count,
+        latest_started_at=latest_started_at,
+        latest_finished_at=latest_finished_at,
+        latest_error=latest_error,
+        latest_error_source_name=latest_error_source_name,
+        results=results,
+    )
+
+
 def _latest_non_removed_group_rate_snapshots(db: Session) -> list[GroupRateSnapshot]:
     row_number = func.row_number().over(
         partition_by=(
@@ -222,10 +351,13 @@ def _latest_non_removed_group_rate_snapshots(db: Session) -> list[GroupRateSnaps
     return list(db.scalars(stmt))
 
 
-@router.get("/current", response_model=list[GroupRateSnapshotOut])
-def get_current_group_rates(db: Session = Depends(get_db)) -> list[GroupRateSnapshotOut]:
+@router.get("/current", response_model=GroupRateCurrentResponse)
+def get_current_group_rates(db: Session = Depends(get_db)) -> GroupRateCurrentResponse:
     latest_pairs = _latest_group_rate_snapshot_pairs(db)
-    return [_serialize_snapshot(snapshot, previous) for snapshot, previous in latest_pairs]
+    return GroupRateCurrentResponse(
+        items=[_serialize_snapshot(snapshot, previous) for snapshot, previous in latest_pairs],
+        latest_sync=_build_current_sync_meta(db),
+    )
 
 
 @router.get("/history", response_model=list[GroupRateSnapshotOut])

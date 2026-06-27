@@ -20,7 +20,9 @@ const submit = async () => {
 <template>
   <div class="login-page">
     <div class="login-card">
+      <p class="login-kicker">SUB2API CONTROL DECK</p>
       <h1>Sub2API 管理系统</h1>
+      <p class="login-copy">统一管理客户、倍率、告警与号池调度。深色科技风控制台，登录后即可进入实时面板。</p>
       <el-form label-position="top">
         <el-form-item label="用户名">
           <el-input v-model="form.username" />

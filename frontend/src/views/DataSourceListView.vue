@@ -105,6 +105,8 @@ const markBalanceRequestFailed = (ids: number[], message: string) => {
     if (!hasBalanceValue(row)) {
       return {
         ...row,
+        balance_sync_status: "failed",
+        balance_sync_error: message,
         cached: false,
         stale: false,
         status: "error",
@@ -113,6 +115,8 @@ const markBalanceRequestFailed = (ids: number[], message: string) => {
     }
     return {
       ...row,
+      balance_sync_status: "failed",
+      balance_sync_error: message,
       cached: true,
       stale: true,
       status: "stale",
@@ -128,6 +132,10 @@ const normalizeRows = (items: Array<Record<string, unknown>>) =>
     realtime_balance_unit: item.realtime_balance_unit ?? null,
     realtime_balance_raw: item.realtime_balance_raw ?? null,
     balance_updated_at: item.balance_updated_at ?? null,
+    balance_sync_status: item.balance_sync_status ?? "idle",
+    balance_sync_started_at: item.balance_sync_started_at ?? null,
+    balance_sync_finished_at: item.balance_sync_finished_at ?? null,
+    balance_sync_error: item.balance_sync_error ?? null,
     cached: Boolean(item.cached ?? (item.realtime_balance !== null && item.realtime_balance !== undefined)),
     stale: Boolean(item.stale ?? false),
     status:
@@ -722,8 +730,8 @@ onBeforeUnmount(() => {
   height: 10px;
   flex: 0 0 auto;
   border-radius: 999px;
-  background: #22c55e;
-  box-shadow: 0 0 0 7px rgba(34, 197, 94, 0.11);
+  background: #22d3ee;
+  box-shadow: 0 0 0 7px rgba(34, 211, 238, 0.08);
 }
 
 .status-orb.active {
@@ -746,7 +754,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   width: 100%;
   justify-content: flex-end;
-  color: #0f766e;
+  color: var(--text-secondary);
   font-size: 12px;
   font-weight: 800;
 }
@@ -755,8 +763,8 @@ onBeforeUnmount(() => {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #14b8a6;
-  box-shadow: 0 0 0 6px rgba(20, 184, 166, 0.12);
+  background: #22d3ee;
+  box-shadow: 0 0 0 6px rgba(34, 211, 238, 0.08);
 }
 
 .live-pill.active .live-dot,
@@ -767,16 +775,16 @@ onBeforeUnmount(() => {
 .source-table {
   overflow: hidden;
   border-radius: 18px;
-  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 18px 44px rgba(2, 8, 23, 0.18);
 }
 
 .balance-card {
   position: relative;
   overflow: hidden;
   padding: 10px 12px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 14px;
-  background: #f8fafc;
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.96), rgba(8, 15, 28, 0.94));
 }
 
 .balance-card::before {
@@ -787,33 +795,33 @@ onBeforeUnmount(() => {
 }
 
 .balance--refreshing {
-  border-color: rgba(245, 158, 11, 0.34);
+  border-color: rgba(245, 158, 11, 0.28);
   background:
-    linear-gradient(90deg, rgba(245, 158, 11, 0), rgba(245, 158, 11, 0.18), rgba(245, 158, 11, 0)) -140px 0 /
+    linear-gradient(90deg, rgba(245, 158, 11, 0), rgba(245, 158, 11, 0.14), rgba(245, 158, 11, 0)) -140px 0 /
       120px 100% no-repeat,
-    #fffbeb;
+    linear-gradient(180deg, rgba(10, 18, 33, 0.98), rgba(8, 15, 28, 0.95));
   animation: balance-sweep 1.25s linear infinite;
 }
 
 .balance--fallback,
 .balance--error {
-  border-color: rgba(248, 113, 113, 0.28);
-  background: #fff7f7;
+  border-color: rgba(248, 113, 113, 0.22);
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.98), rgba(8, 15, 28, 0.95));
 }
 
 .balance--stale {
-  border-color: rgba(245, 158, 11, 0.24);
-  background: #fffbeb;
+  border-color: rgba(245, 158, 11, 0.2);
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.98), rgba(8, 15, 28, 0.95));
 }
 
 .balance--cached {
   border-color: rgba(14, 165, 233, 0.2);
-  background: #f0f9ff;
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.98), rgba(8, 15, 28, 0.95));
 }
 
 .balance--realtime {
   border-color: var(--balance-line);
-  background: #f0fdfa;
+  background: linear-gradient(180deg, rgba(10, 18, 33, 0.98), rgba(8, 15, 28, 0.95));
 }
 
 .balance-cell {
@@ -833,7 +841,7 @@ onBeforeUnmount(() => {
   height: 8px;
   flex: 0 0 auto;
   border-radius: 999px;
-  background: #14b8a6;
+  background: #22d3ee;
 }
 
 .balance--refreshing .balance-dot {
@@ -842,29 +850,29 @@ onBeforeUnmount(() => {
 
 .balance--fallback .balance-dot,
 .balance--error .balance-dot {
-  background: var(--balance-red);
+  background: #fb7185;
 }
 
 .balance--stale .balance-dot {
-  background: var(--balance-amber);
+  background: #fbbf24;
 }
 
 .balance--cached .balance-dot {
-  background: var(--balance-cyan);
+  background: #38d8ff;
 }
 
 .balance-hint,
 .balance-time {
   overflow: hidden;
   margin-top: 3px;
-  color: #64748b;
+  color: var(--text-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .balance-time {
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .sync-state-card {
@@ -876,14 +884,14 @@ onBeforeUnmount(() => {
 .sync-state-time,
 .sync-state-hint {
   overflow: hidden;
-  color: #64748b;
+  color: var(--text-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .sync-state-time {
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 .error-snippet {
@@ -898,7 +906,7 @@ onBeforeUnmount(() => {
 }
 
 .error-snippet.empty {
-  color: #94a3b8;
+  color: var(--text-secondary);
 }
 
 @keyframes balance-pulse {
